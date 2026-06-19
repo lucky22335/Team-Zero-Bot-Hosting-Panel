@@ -1,0 +1,81 @@
+import { Router } from "express";
+import { db, usersTable, botsTable } from "@workspace/db";
+import { eq, count, sql } from "drizzle-orm";
+
+const router = Router();
+
+const ADMIN_PASSWORD = "ranausman094";
+const ADMIN_TOKEN = "admin-team-zero-secret-token";
+
+function requireAdmin(req: any, res: any, next: any) {
+  const token = req.headers["x-admin-token"] || (req.session as any).adminToken;
+  if (token !== ADMIN_TOKEN) {
+    return res.status(401).json({ error: "Admin access required" });
+  }
+  next();
+}
+
+router.post("/admin/login", (req, res) => {
+  const { password } = req.body;
+  if (password !== ADMIN_PASSWORD) {
+    return res.status(401).json({ error: "Invalid admin password" });
+  }
+  (req.session as any).adminToken = ADMIN_TOKEN;
+  return res.json({ success: true, token: ADMIN_TOKEN });
+});
+
+router.get("/admin/users", requireAdmin, async (req, res) => {
+  const users = await db.select().from(usersTable);
+  const result = await Promise.all(users.map(async (user) => {
+    const bots = await db.select().from(botsTable).where(eq(botsTable.userId, user.id));
+    const runningBots = bots.filter(b => b.status === "running").length;
+    return {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      createdAt: user.createdAt.toISOString(),
+      botCount: bots.length,
+      runningBots,
+    };
+  }));
+  return res.json(result);
+});
+
+router.delete("/admin/users/:userId", requireAdmin, async (req, res) => {
+  const userId = parseInt(req.params.userId);
+  if (isNaN(userId)) return res.status(400).json({ error: "Invalid user id" });
+
+  const bots = await db.select().from(botsTable).where(eq(botsTable.userId, userId));
+  for (const bot of bots) {
+    await db.delete(botsTable).where(eq(botsTable.id, bot.id));
+  }
+  await db.delete(usersTable).where(eq(usersTable.id, userId));
+  return res.json({ success: true });
+});
+
+router.get("/admin/bots", requireAdmin, async (req, res) => {
+  const bots = await db.select().from(botsTable);
+  return res.json(bots.map(bot => ({
+    id: bot.id,
+    name: bot.name,
+    type: bot.type,
+    status: bot.status,
+    userId: bot.userId,
+    createdAt: bot.createdAt.toISOString(),
+    startedAt: bot.startedAt ? bot.startedAt.toISOString() : null,
+  })));
+});
+
+router.get("/admin/stats", requireAdmin, async (req, res) => {
+  const users = await db.select().from(usersTable);
+  const bots = await db.select().from(botsTable);
+  const runningBots = bots.filter(b => b.status === "running").length;
+  return res.json({
+    totalUsers: users.length,
+    totalBots: bots.length,
+    runningBots,
+    stoppedBots: bots.length - runningBots,
+  });
+});
+
+export default router;

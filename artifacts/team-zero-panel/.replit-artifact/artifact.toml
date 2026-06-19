@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Team Zero Bot Hosting Panel"
+version = "1.0.0"
+id = "artifacts/team-zero-panel"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24106
+
+[services.development]
+run = "pnpm --filter @workspace/team-zero-panel run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/team-zero-panel", "run", "build" ]
+publicDir = "artifacts/team-zero-panel/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24106"
+BASE_PATH = "/"
