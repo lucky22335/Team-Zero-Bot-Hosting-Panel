@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, activityTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { createHash } from "crypto";
@@ -20,6 +20,12 @@ const loginSchema = z.object({
   username: z.string(),
   password: z.string(),
 });
+
+async function logActivity(event: string, opts: { userId?: number; username?: string; detail?: string }) {
+  try {
+    await db.insert(activityTable).values({ event, ...opts });
+  } catch {}
+}
 
 router.post("/auth/register", async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
@@ -45,6 +51,7 @@ router.post("/auth/register", async (req, res) => {
   }).returning();
 
   (req.session as any).userId = user.id;
+  logActivity("register", { userId: user.id, username, detail: `New account registered with email ${email}` });
 
   return res.status(201).json({
     user: {
@@ -65,10 +72,12 @@ router.post("/auth/login", async (req, res) => {
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.username, username)).limit(1);
   if (!user || user.password !== hashPassword(password)) {
+    logActivity("login_failed", { username, detail: "Invalid credentials" });
     return res.status(401).json({ error: "Invalid username or password" });
   }
 
   (req.session as any).userId = user.id;
+  logActivity("login", { userId: user.id, username, detail: "User logged in" });
 
   return res.json({
     user: {

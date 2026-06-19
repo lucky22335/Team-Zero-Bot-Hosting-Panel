@@ -1,10 +1,9 @@
 import { Router } from "express";
-import { db, botsTable, filesTable } from "@workspace/db";
+import { db, botsTable, filesTable, activityTable } from "@workspace/db";
 import { eq, and, count } from "drizzle-orm";
 import { z } from "zod";
 
 const router = Router();
-
 const MAX_TOTAL_SERVERS = 9;
 
 function requireAuth(req: any, res: any, next: any) {
@@ -24,6 +23,12 @@ function formatBot(bot: any) {
     createdAt: bot.createdAt.toISOString(),
     startedAt: bot.startedAt ? bot.startedAt.toISOString() : null,
   };
+}
+
+async function logActivity(event: string, opts: { userId?: number; username?: string; botId?: number; botName?: string; detail?: string }) {
+  try {
+    await db.insert(activityTable).values({ event, ...opts });
+  } catch {}
 }
 
 const botInputSchema = z.object({
@@ -61,6 +66,8 @@ router.post("/bots", requireAuth, async (req, res) => {
     userId,
     status: "stopped",
   }).returning();
+
+  logActivity("server_created", { userId, botId: bot.id, botName: bot.name, detail: `Created ${bot.type} server` });
   return res.status(201).json(formatBot(bot));
 });
 
@@ -68,7 +75,6 @@ router.get("/bots/:botId", requireAuth, async (req, res) => {
   const userId = (req.session as any).userId;
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
   return res.json(formatBot(bot));
@@ -78,12 +84,11 @@ router.delete("/bots/:botId", requireAuth, async (req, res) => {
   const userId = (req.session as any).userId;
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
-
   await db.delete(filesTable).where(eq(filesTable.botId, botId));
   await db.delete(botsTable).where(eq(botsTable.id, botId));
+  logActivity("server_deleted", { userId, botId, botName: bot.name, detail: "Server deleted by user" });
   return res.json({ success: true });
 });
 
@@ -91,23 +96,17 @@ router.patch("/bots/:botId/type", requireAuth, async (req, res) => {
   const userId = (req.session as any).userId;
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   const { type } = req.body;
   if (type !== "nodejs" && type !== "python") {
-    return res.status(400).json({ error: "Invalid type. Must be nodejs or python." });
+    return res.status(400).json({ error: "Invalid type." });
   }
-
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
-
   if (bot.status === "running") {
     return res.status(400).json({ error: "Stop the server before changing language" });
   }
-
-  const [updated] = await db.update(botsTable)
-    .set({ type })
-    .where(eq(botsTable.id, botId))
-    .returning();
+  const [updated] = await db.update(botsTable).set({ type }).where(eq(botsTable.id, botId)).returning();
+  logActivity("language_changed", { userId, botId, botName: bot.name, detail: `Changed from ${bot.type} to ${type}` });
   return res.json(formatBot(updated));
 });
 
@@ -115,14 +114,10 @@ router.post("/bots/:botId/start", requireAuth, async (req, res) => {
   const userId = (req.session as any).userId;
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
-
-  const [updated] = await db.update(botsTable)
-    .set({ status: "running", startedAt: new Date() })
-    .where(eq(botsTable.id, botId))
-    .returning();
+  const [updated] = await db.update(botsTable).set({ status: "running", startedAt: new Date() }).where(eq(botsTable.id, botId)).returning();
+  logActivity("server_started", { userId, botId, botName: bot.name, detail: `${bot.type} server started` });
   return res.json(formatBot(updated));
 });
 
@@ -130,14 +125,10 @@ router.post("/bots/:botId/stop", requireAuth, async (req, res) => {
   const userId = (req.session as any).userId;
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
-
-  const [updated] = await db.update(botsTable)
-    .set({ status: "stopped", startedAt: null })
-    .where(eq(botsTable.id, botId))
-    .returning();
+  const [updated] = await db.update(botsTable).set({ status: "stopped", startedAt: null }).where(eq(botsTable.id, botId)).returning();
+  logActivity("server_stopped", { userId, botId, botName: bot.name, detail: `${bot.type} server stopped` });
   return res.json(formatBot(updated));
 });
 

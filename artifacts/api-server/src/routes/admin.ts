@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { db, usersTable, botsTable, filesTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, usersTable, botsTable, filesTable, activityTable } from "@workspace/db";
+import { eq, desc } from "drizzle-orm";
 
 const router = Router();
 
@@ -46,7 +46,6 @@ router.get("/admin/users", requireAdmin, async (req, res) => {
 router.delete("/admin/users/:userId", requireAdmin, async (req, res) => {
   const userId = parseInt(req.params.userId);
   if (isNaN(userId)) return res.status(400).json({ error: "Invalid user id" });
-
   const bots = await db.select().from(botsTable).where(eq(botsTable.userId, userId));
   for (const bot of bots) {
     await db.delete(filesTable).where(eq(filesTable.botId, bot.id));
@@ -72,10 +71,22 @@ router.get("/admin/bots", requireAdmin, async (req, res) => {
 router.delete("/admin/bots/:botId", requireAdmin, async (req, res) => {
   const botId = parseInt(req.params.botId);
   if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
-
   await db.delete(filesTable).where(eq(filesTable.botId, botId));
   await db.delete(botsTable).where(eq(botsTable.id, botId));
   return res.json({ success: true });
+});
+
+router.get("/admin/bots/:botId/files", requireAdmin, async (req, res) => {
+  const botId = parseInt(req.params.botId);
+  if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
+  const files = await db.select().from(filesTable).where(eq(filesTable.botId, botId));
+  return res.json(files.map(f => ({
+    id: f.id,
+    name: f.name,
+    content: f.content,
+    createdAt: f.createdAt.toISOString(),
+    updatedAt: f.updatedAt ? f.updatedAt.toISOString() : null,
+  })));
 });
 
 router.get("/admin/stats", requireAdmin, async (req, res) => {
@@ -90,6 +101,23 @@ router.get("/admin/stats", requireAdmin, async (req, res) => {
     maxServers: MAX_TOTAL_SERVERS,
     availableSlots: Math.max(0, MAX_TOTAL_SERVERS - bots.length),
   });
+});
+
+router.get("/admin/activity", requireAdmin, async (req, res) => {
+  const limit = Math.min(parseInt(req.query.limit as string || "50"), 100);
+  const events = await db.select().from(activityTable)
+    .orderBy(desc(activityTable.createdAt))
+    .limit(limit);
+  return res.json(events.map(e => ({
+    id: e.id,
+    event: e.event,
+    userId: e.userId,
+    username: e.username,
+    botId: e.botId,
+    botName: e.botName,
+    detail: e.detail,
+    createdAt: e.createdAt.toISOString(),
+  })));
 });
 
 export default router;
