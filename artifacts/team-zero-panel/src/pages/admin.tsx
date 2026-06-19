@@ -80,7 +80,7 @@ export function AdminLogin() {
   );
 }
 
-interface BotFile { id: number; name: string; content: string; createdAt: string; }
+interface BotFile { id: number; name: string; content: string; createdAt: string; updatedAt?: string; }
 interface ActivityEvent { id: number; event: string; userId: number | null; username: string | null; botId: number | null; botName: string | null; detail: string | null; createdAt: string; }
 
 export function AdminDashboard() {
@@ -103,9 +103,9 @@ export function AdminDashboard() {
 
   const fetchOpts = { request: { headers: { "x-admin-token": token || "" } } };
 
-  const { data: stats, refetch: refetchStats } = useAdminStats({ ...fetchOpts, query: { refetchInterval: 5000 } });
-  const { data: users, refetch: refetchUsers } = useAdminListUsers({ ...fetchOpts, query: { refetchInterval: 5000 } });
-  const { data: bots, refetch: refetchBots } = useAdminListBots({ ...fetchOpts, query: { refetchInterval: 5000 } });
+  const { data: stats, refetch: refetchStats } = useAdminStats({ ...fetchOpts, query: { refetchInterval: 5000 } as any });
+  const { data: users, refetch: refetchUsers } = useAdminListUsers({ ...fetchOpts, query: { refetchInterval: 5000 } as any });
+  const { data: bots, refetch: refetchBots } = useAdminListBots({ ...fetchOpts, query: { refetchInterval: 5000 } as any });
   const deleteUser = useAdminDeleteUser();
 
   const fetchActivity = async () => {
@@ -117,11 +117,10 @@ export function AdminDashboard() {
   };
 
   useEffect(() => {
-    if (token) {
-      fetchActivity();
-      const interval = setInterval(fetchActivity, 5000);
-      return () => clearInterval(interval);
-    }
+    if (!token) return;
+    fetchActivity();
+    const interval = setInterval(fetchActivity, 5000);
+    return () => clearInterval(interval);
   }, [token]);
 
   const handleRefresh = () => {

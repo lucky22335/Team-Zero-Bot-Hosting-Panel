@@ -4,6 +4,7 @@ import pinoHttp from "pino-http";
 import session from "express-session";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { initResourceManager } from "./lib/resource-manager";
 
 const app: Express = express();
 
@@ -26,6 +27,7 @@ app.use(
     },
   }),
 );
+
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -37,11 +39,14 @@ app.use(
     cookie: {
       secure: false,
       httpOnly: true,
+      sameSite: "lax",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     },
   })
 );
 
 app.use("/api", router);
+
+initResourceManager();
 
 export default app;

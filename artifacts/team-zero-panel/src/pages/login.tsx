@@ -8,11 +8,12 @@ import { Label } from "@/components/ui/label";
 import { Layout } from "@/components/layout";
 import { TerminalSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { FullPageLoader } from "@/components/full-page-loader";
 
 export default function Login() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user, isLoading } = useGetMe({ query: { retry: false } });
+  const { data: user, isLoading } = useGetMe();
   const login = useLogin();
   const { toast } = useToast();
 
@@ -31,6 +32,8 @@ export default function Login() {
       setLocation("/dashboard");
     }
   }, [user, isLoading, setLocation]);
+
+  if (isLoading) return <FullPageLoader text="Checking session..." />;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,8 +54,6 @@ export default function Login() {
       }
     );
   };
-
-  if (isLoading) return <div className="min-h-screen bg-background dark" />;
 
   return (
     <Layout hideNav>

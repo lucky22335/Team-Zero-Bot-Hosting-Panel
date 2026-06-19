@@ -9,14 +9,15 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Box, Code2, ServerCrash, Server } from "lucide-react";
+import { FullPageLoader } from "@/components/full-page-loader";
 
 const MAX_SERVERS = 9;
 
 export default function NewBot() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user, isLoading: isAuthLoading, error: authError } = useGetMe({ query: { retry: false } });
-  const { data: myBots, isLoading: isBotsLoading } = useListBots({ query: { enabled: !!user } });
+  const { data: user, isLoading: isAuthLoading, error: authError } = useGetMe();
+  const { data: myBots, isLoading: isBotsLoading } = useListBots({ query: { enabled: !!user } as any });
   const createBot = useCreateBot();
   const { toast } = useToast();
 
@@ -59,7 +60,7 @@ export default function NewBot() {
     );
   };
 
-  if (isAuthLoading || isBotsLoading || !user) return <div className="min-h-screen bg-background dark" />;
+  if (isAuthLoading || isBotsLoading || !user) return <FullPageLoader text="Loading..." />;
 
   const hasExistingServer = myBots && myBots.length > 0;
 

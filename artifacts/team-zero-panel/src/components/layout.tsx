@@ -13,7 +13,7 @@ interface LayoutProps {
 export function Layout({ children, hideNav = false }: LayoutProps) {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user } = useGetMe({ query: { retry: false } });
+  const { data: user } = useGetMe();
   const logout = useLogout();
 
   const handleLogout = () => {

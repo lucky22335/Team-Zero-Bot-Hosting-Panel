@@ -8,11 +8,12 @@ import { Label } from "@/components/ui/label";
 import { Layout } from "@/components/layout";
 import { TerminalSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { FullPageLoader } from "@/components/full-page-loader";
 
 export default function Register() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user, isLoading } = useGetMe({ query: { retry: false } });
+  const { data: user, isLoading } = useGetMe();
   const register = useRegister();
   const { toast } = useToast();
 
@@ -26,6 +27,8 @@ export default function Register() {
     }
   }, [user, isLoading, setLocation]);
 
+  if (isLoading) return <FullPageLoader text="Checking session..." />;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     register.mutate(
@@ -35,18 +38,17 @@ export default function Register() {
           queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
           setLocation("/dashboard");
         },
-        onError: () => {
+        onError: (err: any) => {
+          const msg = err?.data?.error || "Check your input and try again.";
           toast({
             title: "Registration failed",
-            description: "Check your input and try again.",
+            description: msg,
             variant: "destructive"
           });
         }
       }
     );
   };
-
-  if (isLoading) return <div className="min-h-screen bg-background dark" />;
 
   return (
     <Layout hideNav>

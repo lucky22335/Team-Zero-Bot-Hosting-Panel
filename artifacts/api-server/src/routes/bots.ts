@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, botsTable, filesTable, activityTable } from "@workspace/db";
 import { eq, and, count } from "drizzle-orm";
 import { z } from "zod";
+import { getBotResources, getBotLogs, clearBotResources } from "../lib/resource-manager";
 
 const router = Router();
 const MAX_TOTAL_SERVERS = 9;
@@ -88,6 +89,7 @@ router.delete("/bots/:botId", requireAuth, async (req, res) => {
   if (!bot) return res.status(404).json({ error: "Bot not found" });
   await db.delete(filesTable).where(eq(filesTable.botId, botId));
   await db.delete(botsTable).where(eq(botsTable.id, botId));
+  clearBotResources(botId);
   logActivity("server_deleted", { userId, botId, botName: bot.name, detail: "Server deleted by user" });
   return res.json({ success: true });
 });
@@ -117,6 +119,7 @@ router.post("/bots/:botId/start", requireAuth, async (req, res) => {
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
   const [updated] = await db.update(botsTable).set({ status: "running", startedAt: new Date() }).where(eq(botsTable.id, botId)).returning();
+  clearBotResources(botId);
   logActivity("server_started", { userId, botId, botName: bot.name, detail: `${bot.type} server started` });
   return res.json(formatBot(updated));
 });
@@ -128,8 +131,41 @@ router.post("/bots/:botId/stop", requireAuth, async (req, res) => {
   const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
   if (!bot) return res.status(404).json({ error: "Bot not found" });
   const [updated] = await db.update(botsTable).set({ status: "stopped", startedAt: null }).where(eq(botsTable.id, botId)).returning();
+  clearBotResources(botId);
   logActivity("server_stopped", { userId, botId, botName: bot.name, detail: `${bot.type} server stopped` });
   return res.json(formatBot(updated));
+});
+
+router.get("/bots/:botId/stats", requireAuth, async (req, res) => {
+  const userId = (req.session as any).userId;
+  const botId = parseInt(req.params.botId);
+  if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
+  const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
+  if (!bot) return res.status(404).json({ error: "Bot not found" });
+
+  if (bot.status !== "running") {
+    return res.json({ cpu: 0, ram: 0, storage: 0, status: "stopped" });
+  }
+
+  const resources = getBotResources(botId);
+  return res.json({
+    cpu: resources ? Math.round(resources.cpu * 10) / 10 : 0,
+    ram: resources ? Math.round(resources.ram) : 0,
+    storage: resources ? Math.round(resources.storage) : 0,
+    status: bot.status,
+    warnCount: resources?.warnCount ?? 0,
+  });
+});
+
+router.get("/bots/:botId/console", requireAuth, async (req, res) => {
+  const userId = (req.session as any).userId;
+  const botId = parseInt(req.params.botId);
+  if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
+  const [bot] = await db.select().from(botsTable).where(and(eq(botsTable.id, botId), eq(botsTable.userId, userId))).limit(1);
+  if (!bot) return res.status(404).json({ error: "Bot not found" });
+
+  const logs = getBotLogs(botId);
+  return res.json({ logs: logs.slice(-50) });
 });
 
 export default router;
