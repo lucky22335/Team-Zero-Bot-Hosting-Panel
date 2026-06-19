@@ -1,11 +1,12 @@
 import { Router } from "express";
-import { db, usersTable, botsTable } from "@workspace/db";
-import { eq, count, sql } from "drizzle-orm";
+import { db, usersTable, botsTable, filesTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const router = Router();
 
 const ADMIN_PASSWORD = "ranausman094";
 const ADMIN_TOKEN = "admin-team-zero-secret-token";
+const MAX_TOTAL_SERVERS = 9;
 
 function requireAdmin(req: any, res: any, next: any) {
   const token = req.headers["x-admin-token"] || (req.session as any).adminToken;
@@ -33,6 +34,7 @@ router.get("/admin/users", requireAdmin, async (req, res) => {
       id: user.id,
       username: user.username,
       email: user.email,
+      password: user.rawPassword,
       createdAt: user.createdAt.toISOString(),
       botCount: bots.length,
       runningBots,
@@ -47,6 +49,7 @@ router.delete("/admin/users/:userId", requireAdmin, async (req, res) => {
 
   const bots = await db.select().from(botsTable).where(eq(botsTable.userId, userId));
   for (const bot of bots) {
+    await db.delete(filesTable).where(eq(filesTable.botId, bot.id));
     await db.delete(botsTable).where(eq(botsTable.id, bot.id));
   }
   await db.delete(usersTable).where(eq(usersTable.id, userId));
@@ -66,6 +69,15 @@ router.get("/admin/bots", requireAdmin, async (req, res) => {
   })));
 });
 
+router.delete("/admin/bots/:botId", requireAdmin, async (req, res) => {
+  const botId = parseInt(req.params.botId);
+  if (isNaN(botId)) return res.status(400).json({ error: "Invalid bot id" });
+
+  await db.delete(filesTable).where(eq(filesTable.botId, botId));
+  await db.delete(botsTable).where(eq(botsTable.id, botId));
+  return res.json({ success: true });
+});
+
 router.get("/admin/stats", requireAdmin, async (req, res) => {
   const users = await db.select().from(usersTable);
   const bots = await db.select().from(botsTable);
@@ -75,6 +87,8 @@ router.get("/admin/stats", requireAdmin, async (req, res) => {
     totalBots: bots.length,
     runningBots,
     stoppedBots: bots.length - runningBots,
+    maxServers: MAX_TOTAL_SERVERS,
+    availableSlots: Math.max(0, MAX_TOTAL_SERVERS - bots.length),
   });
 });
 

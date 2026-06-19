@@ -4,15 +4,23 @@ import { useGetMe, useListBots, useDeleteBot, getListBotsQueryKey } from "@works
 import { useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
-import { Plus, Server, Power, PowerOff, Trash2 } from "lucide-react";
+import { Plus, Server, Trash2, Cpu, HardDrive, MemoryStick } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
+
+const MAX_SERVERS = 9;
+
+const SERVER_SPECS = {
+  ram: "512 MB",
+  cpu: "0.5 vCPU",
+  storage: "20 GB",
+};
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { data: user, isLoading: isAuthLoading, error: authError } = useGetMe({ query: { retry: false } });
-  const { data: bots, isLoading: isBotsLoading } = useListBots({ query: { enabled: !!user } });
+  const { data: bots, isLoading: isBotsLoading } = useListBots({ query: { enabled: !!user, refetchInterval: 8000 } });
   const deleteBot = useDeleteBot();
   const { toast } = useToast();
 
@@ -23,16 +31,16 @@ export default function Dashboard() {
   }, [authError, setLocation]);
 
   const handleDelete = (id: number) => {
-    if (!confirm("Are you sure you want to delete this bot?")) return;
+    if (!confirm("Delete this server permanently?")) return;
     deleteBot.mutate(
       { botId: id },
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListBotsQueryKey() });
-          toast({ title: "Bot deleted successfully" });
+          toast({ title: "Server deleted" });
         },
         onError: () => {
-          toast({ title: "Failed to delete bot", variant: "destructive" });
+          toast({ title: "Failed to delete server", variant: "destructive" });
         }
       }
     );
@@ -40,82 +48,124 @@ export default function Dashboard() {
 
   if (isAuthLoading || !user) return <div className="min-h-screen bg-background dark" />;
 
+  const hasServer = bots && bots.length > 0;
+  const myBot = hasServer ? bots[0] : null;
+
   return (
     <Layout>
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-8 max-w-4xl">
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Manage your bot instances</p>
+            <h1 className="text-3xl font-bold tracking-tight">My Server</h1>
+            <p className="text-muted-foreground mt-1">Welcome, <span className="text-primary font-mono">{user.username}</span></p>
           </div>
-          <Button asChild className="font-bold">
-            <Link href="/bots/new">
-              <Plus className="w-4 h-4 mr-2" /> New Bot
-            </Link>
-          </Button>
+          {!hasServer && (
+            <Button asChild className="font-bold">
+              <Link href="/bots/new">
+                <Plus className="w-4 h-4 mr-2" /> Create Server
+              </Link>
+            </Button>
+          )}
         </div>
 
         {isBotsLoading ? (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map(i => (
-              <div key={i} className="h-48 bg-card border border-border rounded-lg animate-pulse" />
-            ))}
-          </div>
-        ) : !bots || bots.length === 0 ? (
-          <div className="text-center py-20 bg-card border border-border rounded-lg border-dashed">
-            <Server className="w-12 h-12 text-muted-foreground mx-auto mb-4 opacity-50" />
-            <h3 className="text-lg font-medium">No bots deployed</h3>
-            <p className="text-muted-foreground mt-1 mb-4">You haven't created any bot instances yet.</p>
-            <Button asChild>
-              <Link href="/bots/new">Deploy Your First Bot</Link>
+          <div className="h-64 bg-card border border-border rounded-lg animate-pulse" />
+        ) : !myBot ? (
+          <div className="text-center py-20 bg-card border border-border border-dashed rounded-lg">
+            <Server className="w-14 h-14 text-muted-foreground mx-auto mb-4 opacity-40" />
+            <h3 className="text-xl font-bold mb-2">No server yet</h3>
+            <p className="text-muted-foreground mb-6">Create your free server to start hosting your bot.</p>
+            <div className="flex items-center justify-center gap-6 mb-6 text-sm text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <MemoryStick className="w-4 h-4 text-primary" />
+                <span>{SERVER_SPECS.ram} RAM</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-primary" />
+                <span>{SERVER_SPECS.cpu}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-4 h-4 text-primary" />
+                <span>{SERVER_SPECS.storage} Storage</span>
+              </div>
+            </div>
+            <Button asChild size="lg">
+              <Link href="/bots/new">Create Server</Link>
             </Button>
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {bots.map((bot) => (
-              <div key={bot.id} className="bg-card border border-border rounded-lg overflow-hidden flex flex-col group">
-                <div className="p-5 border-b border-border/50 flex items-start justify-between">
+          <div className="space-y-4">
+            {/* Server Card */}
+            <div className="bg-card border border-border rounded-lg overflow-hidden">
+              <div className="p-6 border-b border-border/50">
+                <div className="flex items-start justify-between">
                   <div>
-                    <Link href={`/bots/${bot.id}`} className="text-xl font-bold hover:text-primary transition-colors block">
-                      {bot.name}
+                    <Link href={`/bots/${myBot.id}`} className="text-2xl font-bold hover:text-primary transition-colors block mb-3">
+                      {myBot.name}
                     </Link>
-                    <div className="flex items-center gap-2 mt-2">
-                      <span className="text-xs font-mono px-2 py-1 rounded bg-muted text-muted-foreground">
-                        {bot.type}
+                    <div className="flex items-center gap-3">
+                      <span className={`text-xs font-mono px-2.5 py-1 rounded font-bold ${myBot.type === 'nodejs' ? 'bg-green-500/10 text-green-400 border border-green-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'}`}>
+                        {myBot.type === 'nodejs' ? 'Node.js' : 'Python'}
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <div className={`w-2 h-2 rounded-full ${bot.status === 'running' ? 'bg-primary shadow-[0_0_8px_rgba(0,255,0,0.5)]' : 'bg-muted-foreground'}`} />
-                        <span className={`text-xs capitalize ${bot.status === 'running' ? 'text-primary' : 'text-muted-foreground'}`}>
-                          {bot.status}
+                        <div className={`w-2.5 h-2.5 rounded-full ${myBot.status === 'running' ? 'bg-primary shadow-[0_0_10px_rgba(0,255,0,0.6)] animate-pulse' : 'bg-muted-foreground'}`} />
+                        <span className={`text-sm font-bold uppercase tracking-wider ${myBot.status === 'running' ? 'text-primary' : 'text-muted-foreground'}`}>
+                          {myBot.status}
                         </span>
                       </div>
                     </div>
                   </div>
-                </div>
-                <div className="p-5 flex-1 flex flex-col justify-end text-sm text-muted-foreground">
-                  <div className="grid grid-cols-2 gap-2 mb-4">
-                    <div>
-                      <div className="text-xs opacity-70">Created</div>
-                      <div>{format(new Date(bot.createdAt), 'MMM d, yyyy')}</div>
-                    </div>
-                    {bot.startedAt && (
-                      <div>
-                        <div className="text-xs opacity-70">Last started</div>
-                        <div>{format(new Date(bot.startedAt), 'MMM d, HH:mm')}</div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="bg-muted/30 p-3 flex items-center justify-end gap-2 border-t border-border">
-                  <Button variant="ghost" size="sm" asChild>
-                    <Link href={`/bots/${bot.id}`}>Manage Files</Link>
-                  </Button>
-                  <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/20" onClick={() => handleDelete(bot.id)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive hover:bg-destructive/20"
+                    onClick={() => handleDelete(myBot.id)}
+                  >
                     <Trash2 className="w-4 h-4" />
                   </Button>
                 </div>
               </div>
-            ))}
+
+              {/* Resource Specs */}
+              <div className="grid grid-cols-3 divide-x divide-border border-b border-border">
+                <div className="p-4 flex flex-col items-center gap-1">
+                  <MemoryStick className="w-5 h-5 text-primary mb-1" />
+                  <div className="text-xl font-bold font-mono">512 MB</div>
+                  <div className="text-xs text-muted-foreground uppercase tracking-wider">RAM</div>
+                </div>
+                <div className="p-4 flex flex-col items-center gap-1">
+                  <Cpu className="w-5 h-5 text-primary mb-1" />
+                  <div className="text-xl font-bold font-mono">0.5</div>
+                  <div className="text-xs text-muted-foreground uppercase tracking-wider">vCPU</div>
+                </div>
+                <div className="p-4 flex flex-col items-center gap-1">
+                  <HardDrive className="w-5 h-5 text-primary mb-1" />
+                  <div className="text-xl font-bold font-mono">20 GB</div>
+                  <div className="text-xs text-muted-foreground uppercase tracking-wider">Storage</div>
+                </div>
+              </div>
+
+              {/* Footer */}
+              <div className="p-4 flex items-center justify-between bg-muted/20">
+                <div className="text-xs text-muted-foreground">
+                  Created {format(new Date(myBot.createdAt), 'MMM d, yyyy')}
+                  {myBot.startedAt && (
+                    <span className="ml-3">
+                      Last started {format(new Date(myBot.startedAt), 'MMM d, HH:mm')}
+                    </span>
+                  )}
+                </div>
+                <Button asChild className="font-bold">
+                  <Link href={`/bots/${myBot.id}`}>
+                    Manage Server
+                  </Link>
+                </Button>
+              </div>
+            </div>
+
+            <p className="text-xs text-muted-foreground text-center">
+              Each account is limited to 1 server. Delete this server to create a new one.
+            </p>
           </div>
         )}
       </div>
