@@ -1,4 +1,4 @@
-import { spawn, ChildProcess } from "child_process";
+import { spawn, spawnSync, ChildProcess } from "child_process";
 import { promises as fs } from "fs";
 import path from "path";
 import { db, botsTable, filesTable } from "@workspace/db";
@@ -69,13 +69,12 @@ async function getDirSize(dirPath: string): Promise<number> {
   } catch { return 0; }
 }
 
-let prevCpuSamples = new Map<number, { user: number; sys: number; wallMs: number }>();
+const prevCpuSamples = new Map<number, { user: number; sys: number; wallMs: number }>();
 
 setInterval(async () => {
   for (const [botId, entry] of procs.entries()) {
     const pid = entry.proc.pid;
     if (!pid) continue;
-
     try {
       const stat = await readProcStat(pid);
       if (stat) {
@@ -85,15 +84,12 @@ setInterval(async () => {
           const deltaUser = stat.user - prev.user;
           const deltaSys = stat.sys - prev.sys;
           const deltaWall = (now - prev.wallMs) / 10;
-          const cpuPct = Math.min(100, ((deltaUser + deltaSys) / Math.max(1, deltaWall)) * 100);
-          entry.cpu = Math.round(cpuPct * 10) / 10;
+          entry.cpu = Math.min(100, Math.round(((deltaUser + deltaSys) / Math.max(1, deltaWall)) * 100 * 10) / 10);
         }
         prevCpuSamples.set(botId, { user: stat.user, sys: stat.sys, wallMs: now });
       }
-
-      const ramMb = await readProcRam(pid);
-      if (ramMb > 0) entry.ram = ramMb;
-
+      const ram = await readProcRam(pid);
+      if (ram > 0) entry.ram = ram;
       const dir = path.join(BOT_BASE_DIR, String(botId));
       entry.storage = await getDirSize(dir);
 
@@ -105,7 +101,7 @@ setInterval(async () => {
         } else if (entry.warnCount >= 2) {
           pushLog(entry, `[${ts()}] [SYSTEM] ❌ Resource limit exceeded twice. Server stopped.`);
           await stopBot(botId);
-          await db.update(botsTable).set({ status: "stopped", startedAt: null }).where(eq(botsTable.id, botId));
+          db.update(botsTable).set({ status: "stopped", startedAt: null }).where(eq(botsTable.id, botId)).catch(() => {});
         }
       }
     } catch {}
@@ -119,32 +115,64 @@ export async function startBot(botId: number): Promise<{ ok: boolean; error?: st
   if (!bot) return { ok: false, error: "Bot not found" };
 
   const files = await db.select().from(filesTable).where(eq(filesTable.botId, botId));
-  const entryFile = bot.type === "nodejs" ? "index.js" : "main.py";
+  const isNode = bot.type === "nodejs";
+  const entryFile = isNode ? "index.js" : "main.py";
   const hasEntry = files.some(f => f.name === entryFile);
 
   if (!hasEntry) {
     return {
       ok: false,
-      error: `Entry file "${entryFile}" not found. Please create it in the file manager.`,
+      error: `Entry file "${entryFile}" not found. Please create it in the file manager first.`,
     };
   }
 
   await writeBotFilesToDisk(botId);
   const dir = await getBotDir(botId);
 
-  const isNode = bot.type === "nodejs";
-  const cmd = isNode ? "node" : "python3";
-  const args = isNode ? [entryFile] : [entryFile];
-
   const entry: ProcessEntry = {
     proc: null as any,
-    logs: [`[${ts()}] [SYSTEM] Starting ${isNode ? "Node.js" : "Python"} server...`],
+    logs: [],
     cpu: 0, ram: 0, storage: 0, warnCount: 0, startedAt: Date.now(),
   };
 
-  const proc = spawn(cmd, args, {
+  // Install dependencies first
+  if (isNode) {
+    const hasPkg = files.some(f => f.name === "package.json");
+    if (hasPkg) {
+      pushLog(entry, `[${ts()}] [SYSTEM] Installing npm packages...`);
+      const install = spawnSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund"], {
+        cwd: dir, timeout: 120000,
+        env: { ...process.env, npm_config_cache: path.join(dir, ".npm-cache") },
+      });
+      if (install.status === 0) {
+        pushLog(entry, `[${ts()}] [SYSTEM] ✅ npm install done`);
+      } else {
+        const errOut = (install.stderr?.toString() || install.stdout?.toString() || "").slice(0, 500);
+        pushLog(entry, `[${ts()}] [SYSTEM] ⚠️ npm install warning: ${errOut}`);
+      }
+    }
+  } else {
+    const hasReqs = files.some(f => f.name === "requirements.txt");
+    if (hasReqs) {
+      pushLog(entry, `[${ts()}] [SYSTEM] Installing Python packages...`);
+      const install = spawnSync("pip3", ["install", "-r", "requirements.txt", "-q"], {
+        cwd: dir, timeout: 120000,
+      });
+      if (install.status === 0) {
+        pushLog(entry, `[${ts()}] [SYSTEM] ✅ pip3 install done`);
+      } else {
+        const errOut = (install.stderr?.toString() || "").slice(0, 500);
+        pushLog(entry, `[${ts()}] [SYSTEM] ⚠️ pip install warning: ${errOut}`);
+      }
+    }
+  }
+
+  const cmd = isNode ? "node" : "python3";
+  pushLog(entry, `[${ts()}] [SYSTEM] Starting ${isNode ? "Node.js" : "Python"} → ${entryFile}`);
+
+  const proc = spawn(cmd, [entryFile], {
     cwd: dir,
-    env: { ...process.env, NODE_ENV: "production" },
+    env: { ...process.env, NODE_ENV: "production", HOME: dir },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -152,13 +180,11 @@ export async function startBot(botId: number): Promise<{ ok: boolean; error?: st
   procs.set(botId, entry);
 
   proc.stdout?.on("data", (chunk: Buffer) => {
-    const lines = chunk.toString().split("\n").filter(l => l.trim());
-    lines.forEach(l => pushLog(entry, `[${ts()}] ${l}`));
+    chunk.toString().split("\n").filter(l => l.trim()).forEach(l => pushLog(entry, `[${ts()}] ${l}`));
   });
 
   proc.stderr?.on("data", (chunk: Buffer) => {
-    const lines = chunk.toString().split("\n").filter(l => l.trim());
-    lines.forEach(l => pushLog(entry, `[${ts()}] [ERR] ${l}`));
+    chunk.toString().split("\n").filter(l => l.trim()).forEach(l => pushLog(entry, `[${ts()}] [ERR] ${l}`));
   });
 
   proc.on("error", (err) => {
@@ -168,15 +194,14 @@ export async function startBot(botId: number): Promise<{ ok: boolean; error?: st
   });
 
   proc.on("exit", (code, signal) => {
-    const reason = signal ? `signal ${signal}` : `exit code ${code}`;
+    const reason = signal ? `signal ${signal}` : `exit code ${code ?? "?"}`;
     pushLog(entry, `[${ts()}] [SYSTEM] Process exited (${reason})`);
     procs.delete(botId);
     prevCpuSamples.delete(botId);
     db.update(botsTable).set({ status: "stopped", startedAt: null }).where(eq(botsTable.id, botId)).catch(() => {});
   });
 
-  pushLog(entry, `[${ts()}] [SYSTEM] Process started (PID ${proc.pid})`);
-
+  pushLog(entry, `[${ts()}] [SYSTEM] Process started (PID ${proc.pid ?? "?"})`);
   await db.update(botsTable).set({ status: "running", startedAt: new Date() }).where(eq(botsTable.id, botId));
   return { ok: true };
 }
@@ -193,17 +218,14 @@ export async function stopBot(botId: number): Promise<void> {
 }
 
 export async function restartBot(botId: number): Promise<{ ok: boolean; error?: string }> {
-  const prevEntry = procs.get(botId);
-  const prevLogs = prevEntry ? [...prevEntry.logs] : [];
-  const prevWarnCount = prevEntry?.warnCount ?? 0;
-
+  const prevLogs = [...(procs.get(botId)?.logs ?? [])];
+  const prevWarnCount = procs.get(botId)?.warnCount ?? 0;
   await stopBot(botId);
-  await new Promise(r => setTimeout(r, 1000));
-
+  await new Promise(r => setTimeout(r, 800));
   const result = await startBot(botId);
   const newEntry = procs.get(botId);
   if (newEntry && prevLogs.length > 0) {
-    newEntry.logs = [...prevLogs, `[${ts()}] [SYSTEM] --- Restarting ---`, ...newEntry.logs];
+    newEntry.logs = [...prevLogs, `[${ts()}] [SYSTEM] ─── Restarting ───`, ...newEntry.logs];
     if (newEntry.logs.length > MAX_LOG_LINES) newEntry.logs.splice(0, newEntry.logs.length - MAX_LOG_LINES);
     newEntry.warnCount = prevWarnCount;
   }
@@ -211,9 +233,8 @@ export async function restartBot(botId: number): Promise<{ ok: boolean; error?: 
 }
 
 export function getBotStats(botId: number) {
-  const entry = procs.get(botId);
-  if (!entry) return null;
-  return { cpu: entry.cpu, ram: entry.ram, storage: entry.storage, warnCount: entry.warnCount };
+  const e = procs.get(botId);
+  return e ? { cpu: e.cpu, ram: e.ram, storage: e.storage, warnCount: e.warnCount } : null;
 }
 
 export function getBotLogs(botId: number): string[] {
@@ -233,7 +254,6 @@ export async function syncFileToDisk(botId: number, filename: string, content: s
 
 export async function deleteFileFromDisk(botId: number, filename: string): Promise<void> {
   try {
-    const dir = path.join(BOT_BASE_DIR, String(botId));
-    await fs.unlink(path.join(dir, filename));
+    await fs.unlink(path.join(BOT_BASE_DIR, String(botId), filename));
   } catch {}
 }
