@@ -8,12 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Layout } from "@/components/layout";
 import { TerminalSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { FullPageLoader } from "@/components/full-page-loader";
 
 export default function Register() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user, isLoading } = useGetMe();
+  const { data: user } = useGetMe();
   const register = useRegister();
   const { toast } = useToast();
 
@@ -22,12 +21,8 @@ export default function Register() {
   const [password, setPassword] = useState("");
 
   useEffect(() => {
-    if (user && !isLoading) {
-      setLocation("/dashboard");
-    }
-  }, [user, isLoading, setLocation]);
-
-  if (isLoading) return <FullPageLoader text="Checking session..." />;
+    if (user) setLocation("/dashboard");
+  }, [user, setLocation]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,11 +35,7 @@ export default function Register() {
         },
         onError: (err: any) => {
           const msg = err?.data?.error || "Check your input and try again.";
-          toast({
-            title: "Registration failed",
-            description: msg,
-            variant: "destructive"
-          });
+          toast({ title: "Registration failed", description: msg, variant: "destructive" });
         }
       }
     );
@@ -59,52 +50,28 @@ export default function Register() {
             <h1 className="text-3xl font-bold tracking-tight">Create Account</h1>
             <p className="text-muted-foreground mt-2">Join the bot hosting platform</p>
           </div>
-
           <div className="bg-card border border-border p-6 rounded-lg shadow-xl shadow-black/50">
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="username">Username</Label>
-                <Input
-                  id="username"
-                  value={username}
-                  onChange={e => setUsername(e.target.value)}
-                  required
-                  className="bg-background border-border focus-visible:ring-primary"
-                />
+                <Input id="username" value={username} onChange={e => setUsername(e.target.value)} required className="bg-background border-border focus-visible:ring-primary" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  required
-                  className="bg-background border-border focus-visible:ring-primary"
-                />
+                <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required className="bg-background border-border focus-visible:ring-primary" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  required
-                  className="bg-background border-border focus-visible:ring-primary"
-                />
+                <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required className="bg-background border-border focus-visible:ring-primary" />
               </div>
               <Button type="submit" className="w-full font-bold" disabled={register.isPending}>
                 {register.isPending ? "Creating..." : "Register"}
               </Button>
             </form>
           </div>
-
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{" "}
-            <Link href="/login" className="text-primary hover:underline">
-              Login here
-            </Link>
+            <Link href="/login" className="text-primary hover:underline">Login here</Link>
           </p>
         </div>
       </div>

@@ -7,14 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Plus, Server, Trash2, Cpu, HardDrive, MemoryStick } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
-import { FullPageLoader } from "@/components/full-page-loader";
 
 const SERVER_SPECS = { ram: "512 MB", cpu: "0.5 vCPU", storage: "20 GB" };
 
 export default function Dashboard() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  const { data: user, isLoading: isAuthLoading, error: authError } = useGetMe();
+  const { data: user, error: authError } = useGetMe();
   const { data: bots, isLoading: isBotsLoading } = useListBots({ query: { enabled: !!user, refetchInterval: 5000 } as any });
   const deleteBot = useDeleteBot();
   const { toast } = useToast();
@@ -23,8 +22,22 @@ export default function Dashboard() {
     if (authError) setLocation("/login");
   }, [authError, setLocation]);
 
-  if (isAuthLoading) return <FullPageLoader text="Loading dashboard..." />;
-  if (!user) return <FullPageLoader text="Redirecting..." />;
+  // Not logged in and no error yet — redirect to login
+  useEffect(() => {
+    const joined = localStorage.getItem("tz_channel_joined");
+    if (!joined) setLocation("/");
+  }, [setLocation]);
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#0a0a0a] dark flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-transparent border-t-primary animate-spin" />
+          <p className="text-muted-foreground text-sm font-mono">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   const myBot = bots && bots.length > 0 ? bots[0] : null;
 
@@ -90,7 +103,6 @@ export default function Dashboard() {
                   </Button>
                 </div>
               </div>
-
               <div className="grid grid-cols-3 divide-x divide-border border-b border-border">
                 <div className="p-4 flex flex-col items-center gap-1">
                   <MemoryStick className="w-5 h-5 text-primary mb-1" />
@@ -108,8 +120,7 @@ export default function Dashboard() {
                   <div className="text-xs text-muted-foreground uppercase tracking-wider">Storage</div>
                 </div>
               </div>
-
-              <div className="p-4 flex items-center justify-between bg-muted/20">
+              <div className="p-4 flex items-center justify-between bg-muted/20 flex-wrap gap-3">
                 <div className="text-xs text-muted-foreground">
                   Created {format(new Date(myBot.createdAt), 'MMM d, yyyy')}
                   {myBot.startedAt && <span className="ml-3">Last started {format(new Date(myBot.startedAt), 'MMM d, HH:mm')}</span>}
@@ -119,7 +130,7 @@ export default function Dashboard() {
                 </Button>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground text-center">Each account is limited to 1 server. Delete this server to create a new one.</p>
+            <p className="text-xs text-muted-foreground text-center">Each account is limited to 1 server. Delete to create a new one.</p>
           </div>
         )}
       </div>
