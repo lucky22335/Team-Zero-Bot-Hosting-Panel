@@ -47,7 +47,6 @@ router.post("/auth/register", async (req, res) => {
     username,
     email,
     password: hashPassword(password),
-    rawPassword: password,
   }).returning();
 
   (req.session as any).userId = user.id;

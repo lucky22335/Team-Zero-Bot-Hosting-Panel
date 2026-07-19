@@ -34,7 +34,7 @@ router.get("/admin/users", requireAdmin, async (req, res) => {
       id: user.id,
       username: user.username,
       email: user.email,
-      password: user.rawPassword,
+      password: "***hidden***",
       createdAt: user.createdAt.toISOString(),
       botCount: bots.length,
       runningBots,
