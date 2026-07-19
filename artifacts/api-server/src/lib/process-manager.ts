@@ -155,11 +155,11 @@ export async function startBot(botId: number): Promise<{ ok: boolean; error?: st
     const hasReqs = files.some(f => f.name === "requirements.txt");
     if (hasReqs) {
       pushLog(entry, `[${ts()}] [SYSTEM] Installing Python packages...`);
-      const install = spawnSync("pip3", ["install", "-r", "requirements.txt", "-q"], {
-        cwd: dir, timeout: 120000,
+      const install = spawnSync("pip", ["install", "-r", "requirements.txt", "-q", "--break-system-packages"], {
+        cwd: dir, timeout: 180000,
       });
       if (install.status === 0) {
-        pushLog(entry, `[${ts()}] [SYSTEM] ✅ pip3 install done`);
+        pushLog(entry, `[${ts()}] [SYSTEM] ✅ pip install done`);
       } else {
         const errOut = (install.stderr?.toString() || "").slice(0, 500);
         pushLog(entry, `[${ts()}] [SYSTEM] ⚠️ pip install warning: ${errOut}`);
